@@ -3,7 +3,7 @@
  * Plugin Name:       HTTP 410 (Gone) responses
  * Plugin URI:        https://wordpress.org/plugins/wp-410/
  * Description:       Sends HTTP 410 (Gone) responses to requests for pages that no longer exist on your blog.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires at least: 5.0
  * Requires PHP:      7.4
  * Author:            Samir Shah
@@ -625,7 +625,7 @@ class MCLV_410_Plugin {
 			'mclv-410-admin',
 			plugin_dir_url( __FILE__ ) . 'css/admin.css',
 			array(),
-			'1.2.0'
+			'1.2.1'
 		);
 
 		// Enqueue admin JavaScript.
@@ -633,7 +633,7 @@ class MCLV_410_Plugin {
 			'mclv-410-admin',
 			plugin_dir_url( __FILE__ ) . 'js/admin.js',
 			array(),
-			'1.2.0',
+			'1.2.1',
 			array( 'in_footer' => true )
 		);
 	}
@@ -918,6 +918,7 @@ class MCLV_410_Plugin {
 	private function handle_set_max_404s() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce already verified in handle_settings_form_submissions() before dispatch.
 		$max = isset( $_POST['max_404_list_length'] ) ? absint( wp_unslash( $_POST['max_404_list_length'] ) ) : 50;
+		$max = min( $max, 10000 );
 		update_option( 'mclv_410_max_404s', $max );
 
 		$this->set_notice(

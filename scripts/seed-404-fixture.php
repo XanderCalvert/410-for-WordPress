@@ -45,6 +45,10 @@ for ( $i = 1; $i <= $count; $i++ ) {
 	if ( false !== $result ) {
 		++$inserted;
 	}
+
+	if ( 0 === $i % 250 || $i === $count ) {
+		printf( "...%1\$d/%2\$d\n", $i, $count );
+	}
 }
 
 printf( "Inserted %1\$d logged 404 rows into %2\$s.\n", $inserted, $table );

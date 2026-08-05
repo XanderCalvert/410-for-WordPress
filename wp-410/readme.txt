@@ -3,7 +3,7 @@ Contributors: solarissmoke, XanderCalvert
 Tags: error, gone, robots
 Requires at least: 5.0
 Tested up to: 7.0
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -36,6 +36,10 @@ The plugin has been tested with the following caching plugins, and should work e
 I have not tested it with other caching plugins, and there is a high chance that it **will not work** with many of them. Most of them will cache the response as if it is a 404 (page not found) response, and issue a 404 response header instead of a 410 response header.
 
 == Changelog ==
+
+= 1.2.1 =
+* The "Maximum number of 404 errors to keep" setting is now capped at 10,000 to prevent unbounded growth of the logged-404s table.
+* Fixed the "Recent 404 errors" pagination controls floating away from the table above them; they now stay aligned beneath it.
 
 = 1.2.0 =
 * **Bugfix:** Fixed a bug where selecting a large number of logged 404 entries (or 410/wildcard URLs) and submitting the bulk "Add"/"Delete" forms could silently reload the page without making any changes. This happened because very large selections could exceed PHP's `max_input_vars` limit, dropping the nonce/action fields the plugin relied on to detect which button was clicked.
