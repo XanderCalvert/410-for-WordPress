@@ -139,4 +139,25 @@ class Test_MCLV_410_Logging extends MCLV_410_Test_Case {
 			)
 		);
 	}
+
+	/**
+	 * Logged 404 URLs that contain `*` must be stored as a literal matcher.
+	 *
+	 * @return void
+	 */
+	public function test_logged_404_with_asterisk_is_literal() {
+		$path = '/literal-star/*/page/';
+		$this->simulate_404_request( $path );
+		$this->plugin->check_for_410();
+
+		$regex = $this->plugin_get_var(
+			$GLOBALS['wpdb']->prepare(
+				"SELECT gone_regex FROM {$this->table} WHERE gone_key = %s AND is_404 = 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->site_url_for( $path )
+			)
+		);
+
+		$this->assertSame( '|^' . preg_quote( $this->site_url_for( $path ), '|' ) . '$|i', $regex );
+		$this->assertStringNotContainsString( '.*', $regex );
+	}
 }

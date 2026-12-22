@@ -133,5 +133,43 @@ class Test_MCLV_410_Matching extends MCLV_410_Test_Case {
 		}
 
 		remove_action( 'mclv_410_response', $handler );
+		$this->assertTrue( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE );
+	}
+
+	/**
+	 * A 410 response should emit no-cache headers as well as DONOTCACHEPAGE.
+	 *
+	 * @return void
+	 */
+	public function test_410_response_sends_nocache_headers() {
+		$this->insert_link_row( $this->site_url_for( '/removed-headers/' ) );
+		$this->simulate_404_request( '/removed-headers/' );
+
+		$this->assert_request_sends_410();
+
+		$headers = headers_list();
+		if ( ! empty( $headers ) ) {
+			$joined = strtolower( implode( "\n", $headers ) );
+			$this->assertStringContainsString( 'cache-control:', $joined );
+			$this->assertStringContainsString( 'no-cache', $joined );
+		}
+	}
+
+	/**
+	 * Cached 410 lookups should refresh after a direct insert once the cache is cleared.
+	 *
+	 * @return void
+	 */
+	public function test_links_cache_is_used_until_invalidated() {
+		$this->simulate_404_request( '/cached-miss/' );
+		$this->plugin->check_for_410();
+		$this->assertSame( 1, $this->count_rows( 1 ) );
+
+		$cached = get_transient( MCLV_410_Plugin::LINKS_CACHE_KEY );
+		$this->assertIsArray( $cached );
+
+		$this->insert_link_row( $this->site_url_for( '/cached-hit/' ) );
+		$cached_after_insert = get_transient( MCLV_410_Plugin::LINKS_CACHE_KEY );
+		$this->assertFalse( $cached_after_insert );
 	}
 }

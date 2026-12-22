@@ -47,6 +47,7 @@ class MCLV_410_Test_Case extends WP_UnitTestCase {
 
 		$this->ensure_plugin_table();
 		$this->reset_plugin_table();
+		$this->invalidate_links_cache();
 		$this->set_permalink_structure( '/%postname%/' );
 		update_option( 'mclv_410_options_version', MCLV_410_Plugin::DB_VERSION );
 		update_option( 'mclv_410_max_404s', 50 );
@@ -102,6 +103,17 @@ class MCLV_410_Test_Case extends WP_UnitTestCase {
 	 */
 	protected function reset_plugin_table() {
 		$this->plugin_query( "TRUNCATE TABLE {$this->table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$this->invalidate_links_cache();
+	}
+
+	/**
+	 * Drop the cached 410 list so direct table writes are visible to get_links().
+	 *
+	 * @return void
+	 */
+	protected function invalidate_links_cache() {
+		wp_cache_delete( MCLV_410_Plugin::LINKS_CACHE_KEY, MCLV_410_Plugin::LINKS_CACHE_GROUP );
+		delete_transient( MCLV_410_Plugin::LINKS_CACHE_KEY );
 	}
 
 	/**
@@ -188,14 +200,19 @@ class MCLV_410_Test_Case extends WP_UnitTestCase {
 	protected function insert_link_row( $key, $is_404 = false ) {
 		global $wpdb;
 
-		$parts = preg_split( '/(\*)/', $key, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY );
-		foreach ( $parts as &$part ) {
-			if ( '*' !== $part ) {
-				$part = preg_quote( $part, '|' );
+		if ( $is_404 ) {
+			$regex = '|^' . preg_quote( $key, '|' ) . '$|i';
+		} else {
+			$parts = preg_split( '/(\*)/', $key, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY );
+			foreach ( $parts as &$part ) {
+				if ( '*' !== $part ) {
+					$part = preg_quote( $part, '|' );
+				}
 			}
+			unset( $part );
+			$parts = str_replace( '*', '.*', $parts );
+			$regex = '|^' . implode( '', $parts ) . '$|i';
 		}
-		$parts = str_replace( '*', '.*', $parts );
-		$regex = '|^' . implode( '', $parts ) . '$|i';
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		$wpdb->insert(
@@ -206,6 +223,10 @@ class MCLV_410_Test_Case extends WP_UnitTestCase {
 				'is_404'     => $is_404 ? 1 : 0,
 			)
 		);
+
+		if ( ! $is_404 ) {
+			$this->invalidate_links_cache();
+		}
 
 		return (int) $wpdb->insert_id;
 	}

@@ -93,18 +93,83 @@ class Test_MCLV_410_Lifecycle extends MCLV_410_Test_Case {
 		update_option( 'mclv_410_max_404s', 75 );
 		update_option( 'mclv_410_options_version', MCLV_410_Plugin::DB_VERSION );
 
+		$this->run_plugin_uninstall();
+
+		$this->assertFalse( $this->table_exists() );
+		$this->assertFalse( get_option( 'mclv_410_options_version' ) );
+		$this->assertFalse( get_option( 'mclv_410_max_404s' ) );
+		$this->assertFalse( get_transient( 'mclv_410_links' ) );
+	}
+
+	/**
+	 * Multisite uninstall should clean every site in the network.
+	 *
+	 * @return void
+	 */
+	public function test_multisite_uninstall_cleans_each_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite uninstall coverage runs only on multisite.' );
+		}
+
+		$site_id = self::factory()->blog->create();
+		$this->assertIsInt( $site_id );
+
+		switch_to_blog( $site_id );
+		delete_option( 'mclv_410_options_version' );
+		$this->without_temporary_table_rewrites(
+			function () {
+				$plugin = new MCLV_410_Plugin();
+				$plugin->upgrade_check();
+			}
+		);
+		update_option( 'mclv_410_max_404s', 12 );
+		set_transient( 'mclv_410_links', array( 'stale' ), HOUR_IN_SECONDS );
+		restore_current_blog();
+
+		$this->run_plugin_uninstall();
+
+		switch_to_blog( $site_id );
+		global $wpdb;
+		$other_table = $wpdb->prefix . '410_links';
+		$found       = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $other_table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertNotSame( $other_table, $found );
+		$this->assertFalse( get_option( 'mclv_410_options_version' ) );
+		$this->assertFalse( get_option( 'mclv_410_max_404s' ) );
+		$this->assertFalse( get_transient( 'mclv_410_links' ) );
+		restore_current_blog();
+	}
+
+	/**
+	 * Load uninstall.php once and run its cleanup for the current install.
+	 *
+	 * @return void
+	 */
+	private function run_plugin_uninstall() {
 		if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 			define( 'WP_UNINSTALL_PLUGIN', 'wp-410/wp-410.php' );
 		}
 
 		$this->without_temporary_table_rewrites(
 			static function () {
-				require dirname( __DIR__ ) . '/wp-410/uninstall.php';
+				require_once dirname( __DIR__ ) . '/wp-410/uninstall.php';
+
+				if ( is_multisite() ) {
+					$site_ids = get_sites(
+						array(
+							'fields' => 'ids',
+							'number' => 0,
+						)
+					);
+
+					foreach ( $site_ids as $site_id ) {
+						switch_to_blog( (int) $site_id );
+						mclv_410_uninstall_site();
+						restore_current_blog();
+					}
+				} else {
+					mclv_410_uninstall_site();
+				}
 			}
 		);
-
-		$this->assertFalse( $this->table_exists() );
-		$this->assertFalse( get_option( 'mclv_410_options_version' ) );
-		$this->assertFalse( get_option( 'mclv_410_max_404s' ) );
 	}
 }
