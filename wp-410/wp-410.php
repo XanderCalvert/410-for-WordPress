@@ -1383,7 +1383,9 @@ class MCLV_410_Plugin {
 			}
 
 			if ( 1 === $match_result ) {
-				define( 'DONOTCACHEPAGE', true );
+				if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+					define( 'DONOTCACHEPAGE', true );
+				}
 				nocache_headers();
 				status_header( 410 );
 

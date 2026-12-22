@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: ["*"]
+  pull_request:
+    branches: ["*"]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: PHPCS & PHPStan (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["7.4", "8.6"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, xml, zip, intl
+          coverage: none
+          tools: composer
+
+      - name: Install dependencies
+        run: composer install --no-progress --prefer-dist
+
+      - name: PHPCS
+        run: composer lint
+
+      - name: PHPStan
+        run: composer analyse
+
+  phpunit:
+    name: PHPUnit PHP ${{ matrix.php }} / WP ${{ matrix.wordpress }}${{ matrix.multisite && ' / multisite' || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["7.4", "8.2", "8.4", "8.6"]
+        wordpress: ["6.4", "latest"]
+        multisite: [false]
+        include:
+          - php: "8.3"
+            wordpress: "latest"
+            multisite: true
+        exclude:
+          # WordPress 6.4's test suite predates PHP 8.6 support.
+          - php: "8.6"
+            wordpress: "6.4"
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, mbstring, xml, zip, intl
+          coverage: none
+          tools: composer
+
+      - name: Install dependencies
+        run: composer install --no-progress --prefer-dist
+
+      - name: Install MySQL client
+        run: sudo apt-get update && sudo apt-get install -y default-mysql-client
+
+      - name: Install WordPress test suite
+        env:
+          MULTISITE: ${{ matrix.multisite && '1' || '0' }}
+        run: bash bin/install-wp-tests.sh wordpress_test root root 127.0.0.1 "${{ matrix.wordpress }}"
+
+      - name: Run PHPUnit
+        run: |
+          if [ "${{ matrix.multisite }}" = "true" ]; then
+            vendor/bin/phpunit -c phpunit-multisite.xml.dist
+          else
+            composer test
+          fi

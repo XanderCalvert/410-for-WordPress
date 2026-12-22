@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit
+    bootstrap="tests/bootstrap.php"
+    backupGlobals="false"
+    colors="true"
+    convertErrorsToExceptions="true"
+    convertNoticesToExceptions="true"
+    convertWarningsToExceptions="true"
+    beStrictAboutTestsThatDoNotTestAnything="true"
+    >
+    <testsuites>
+        <testsuite name="HTTP 410 (Gone) responses multisite">
+            <directory suffix=".php" prefix="test-">./tests/</directory>
+        </testsuite>
+    </testsuites>
+    <php>
+        <env name="WP_PHPUNIT__DIR" value="vendor/wp-phpunit/wp-phpunit"/>
+        <env name="WP_PHPUNIT__TESTS_CONFIG" value="tests/wp-tests-config.php"/>
+        <const name="WP_TESTS_MULTISITE" value="1"/>
+        <env name="WP_MULTISITE" value="1"/>
+    </php>
+</phpunit>
