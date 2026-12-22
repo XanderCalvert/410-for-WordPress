@@ -3,18 +3,35 @@
     "description": "HTTP 410 (Gone) responses - maintained fork.",
     "type": "project",
     "require-dev": {
+        "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+        "php-stubs/wordpress-stubs": "^6.6",
+        "phpstan/extension-installer": "^1.4",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^9.6",
         "squizlabs/php_codesniffer": "^3.9",
+        "szepeviktor/phpstan-wordpress": "^2.0",
         "wp-coding-standards/wpcs": "^3.0",
-        "dealerdirect/phpcodesniffer-composer-installer": "^1.0"
+        "wp-phpunit/wp-phpunit": "^7.0",
+        "yoast/phpunit-polyfills": "^1.1"
     },
     "scripts": {
-        "lint": "phpcs --standard=phpcs.xml.dist wp-410",
-        "lint-fix": "phpcbf --standard=phpcs.xml.dist wp-410",
+        "lint": "phpcs",
+        "lint-fix": "phpcbf",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "phpstan": "@analyse",
+        "test-install": "bash bin/install-wp-tests.sh wordpress_test wp wp 127.0.0.1 latest",
+        "test": "phpunit",
+        "test-multisite": "phpunit -c phpunit-multisite.xml.dist",
         "zip": "php scripts/build-zip.php"
     },
     "config": {
         "allow-plugins": {
-            "dealerdirect/phpcodesniffer-composer-installer": true
-        }
+            "dealerdirect/phpcodesniffer-composer-installer": true,
+            "phpstan/extension-installer": true
+        },
+        "platform": {
+            "php": "7.4.33"
+        },
+        "sort-packages": true
     }
 }

@@ -1,0 +1,10 @@
+parameters:
+    level: 5
+    paths:
+        - wp-410
+    bootstrapFiles:
+        - phpstan-bootstrap.php
+    ignoreErrors:
+        -
+            message: '#Method MCLV_410_Plugin::convert_404\(\) is unused#'
+            path: wp-410/wp-410.php

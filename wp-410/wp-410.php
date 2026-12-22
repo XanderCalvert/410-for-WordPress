@@ -1233,7 +1233,9 @@ class MCLV_410_Plugin {
 			}
 
 			if ( 1 === $match_result ) {
-				define( 'DONOTCACHEPAGE', true );
+				if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+					define( 'DONOTCACHEPAGE', true );
+				}
 				status_header( 410 );
 
 				/**

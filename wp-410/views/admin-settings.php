@@ -99,7 +99,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 		<input type="hidden" name="mclv_410_action" value="set_max_404s" />
 		<p>
 			<label>Maximum number of 404 errors to keep:
-				<input type="number" size="3" min="0" max="10000" name="max_404_list_length" value="<?php echo esc_attr( $max_404_length ); ?>" />
+				<input type="number" size="3" min="0" max="10000" name="max_404_list_length" value="<?php echo esc_attr( (string) $max_404_length ); ?>" />
 			</label>
 			<input class="button button-secondary" type="submit" value="Save" />
 			(setting this to zero will disable logging).

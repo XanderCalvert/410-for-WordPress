@@ -4,7 +4,6 @@
 
 # Composer
 /vendor/
-/composer.lock
 
 # Node (just in case future tooling)
 node_modules/
@@ -30,12 +29,14 @@ desktop.ini
 # Logs
 *.log
 
-# PHPUnit (if added later)
+# PHPUnit
 .phpunit.result.cache
-
-# VS Code PHP Tools cache
 phpunit.xml
-phpunit.xml.dist
+/tests/wp-tests-config.php
+
+# PHPStan
+phpstan.neon
+.phpstan.cache/
 
 # Cached PHPCS data
 phpcs.xml

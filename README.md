@@ -62,6 +62,18 @@ composer lint
 
 # Auto-fix coding standards
 composer lint-fix
+
+# Run PHPStan
+composer analyse
+
+# Install WordPress + the PHPUnit test library (MySQL required)
+composer test-install
+
+# Run the integration test suite
+composer test
+
+# Run the same suite on multisite
+composer test-multisite
 ```
 
 ## Roadmap / Wishlist
