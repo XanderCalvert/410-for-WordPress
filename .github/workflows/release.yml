@@ -3,44 +3,83 @@ name: Build & Release Plugin ZIP
 on:
   push:
     tags:
-      - '*'
+      - 'v*'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: Build ZIP for Release
     runs-on: ubuntu-latest
-
+    outputs:
+      version: ${{ steps.get_version.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Create ZIP
-        run: |
-          mkdir build
-          rsync -av --exclude='.git' --exclude='.github' --exclude='vendor' --exclude='composer.*' --exclude='*.zip' ./wp-410/ ./build/wp-410/
-          cd build
-          zip -r wp-410.zip wp-410
-
-      - name: Upload ZIP Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: wp-410-zip
-          path: build/wp-410.zip
+          persist-credentials: false
+
+      - name: Read version from plugin file
+        id: get_version
+        run: |
+          VERSION=$(grep -oP '^\s*\*\s*Version:\s*\K[0-9.]+' wp-410/wp-410.php | head -1)
+          if [ -z "$VERSION" ]; then
+            echo "Could not read plugin version from wp-410/wp-410.php" >&2
+            exit 1
+          fi
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG_VERSION" ]; then
+            echo "Plugin version ${VERSION} does not match tag ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Detected version: ${VERSION}"
+
+      - name: Create plugin ZIP
+        run: |
+          mkdir -p build
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='vendor' \
+            --exclude='composer.*' \
+            --exclude='*.zip' \
+            --exclude='node_modules' \
+            --exclude='.DS_Store' \
+            ./wp-410/ ./build/wp-410/
+          cd build
+          zip -r "../wp-410-${{ steps.get_version.outputs.version }}.zip" wp-410
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wp-410-${{ steps.get_version.outputs.version }}
+          path: wp-410-${{ steps.get_version.outputs.version }}.zip
+          if-no-files-found: error
 
   release:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
     steps:
       - name: Download ZIP
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: wp-410-zip
+          name: wp-410-${{ needs.build.outputs.version }}
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
-          files: wp-410.zip
+          files: wp-410-${{ needs.build.outputs.version }}.zip
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ needs.build.outputs.version }}
+          fail_on_unmatched_files: true
+          body: |
+            ## Version ${{ needs.build.outputs.version }}
+
+            See [changelog](https://github.com/${{ github.repository }}/blob/main/wp-410/readme.txt) for details.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
