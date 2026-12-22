@@ -64,6 +64,20 @@ class MCLV_410_Plugin {
 	const NONCE_ACTION = 'mclv-410-settings';
 
 	/**
+	 * Object-cache / transient key for the active 410 links list.
+	 *
+	 * @var string
+	 */
+	const LINKS_CACHE_KEY = 'mclv_410_links';
+
+	/**
+	 * Object-cache group for plugin data.
+	 *
+	 * @var string
+	 */
+	const LINKS_CACHE_GROUP = 'mclv_410';
+
+	/**
 	 * Whether pretty permalinks are enabled for the current site.
 	 *
 	 * @var bool
@@ -127,15 +141,31 @@ class MCLV_410_Plugin {
 	 * Fetch all registered 410 links.
 	 *
 	 * Used on the front end, where every stored pattern must be checked against
-	 * the current request, so it intentionally does not paginate.
+	 * the current request, so it intentionally does not paginate. Results are
+	 * cached in the object cache and a transient so both persistent and
+	 * non-persistent object-cache setups avoid querying on every 404.
 	 *
 	 * @return object[] Array of link rows keyed by gone_key.
 	 */
 	private function get_links() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, data changes frequently, caching would show stale results.
-		return $wpdb->get_results(
+		$found  = false;
+		$cached = wp_cache_get( self::LINKS_CACHE_KEY, self::LINKS_CACHE_GROUP, false, $found );
+
+		if ( $found && is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$cached = get_transient( self::LINKS_CACHE_KEY );
+
+		if ( is_array( $cached ) ) {
+			wp_cache_set( self::LINKS_CACHE_KEY, $cached, self::LINKS_CACHE_GROUP );
+			return $cached;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom table; result is cached below and invalidated on writes.
+		$links = $wpdb->get_results(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				"SELECT gone_id, gone_key, gone_regex FROM {$this->table} WHERE is_404 = %d",
@@ -143,6 +173,75 @@ class MCLV_410_Plugin {
 			),
 			OBJECT_K
 		);
+
+		if ( ! is_array( $links ) ) {
+			$links = array();
+		}
+
+		wp_cache_set( self::LINKS_CACHE_KEY, $links, self::LINKS_CACHE_GROUP );
+		set_transient( self::LINKS_CACHE_KEY, $links, DAY_IN_SECONDS );
+
+		return $links;
+	}
+
+	/**
+	 * Drop the cached 410 links list from the object cache and transients.
+	 *
+	 * Called whenever active 410 entries are added, promoted, removed, or migrated
+	 * so front-end 404 checks never serve a stale list.
+	 *
+	 * @return void
+	 */
+	private function invalidate_links_cache() {
+		wp_cache_delete( self::LINKS_CACHE_KEY, self::LINKS_CACHE_GROUP );
+		delete_transient( self::LINKS_CACHE_KEY );
+	}
+
+	/**
+	 * Build the regex matcher stored for a URL key.
+	 *
+	 * Intentional manual 410 entries may use `*` as a wildcard. Logged 404s
+	 * always treat `*` as a literal character so promoting a visitor-supplied
+	 * URL cannot silently create a wildcard rule.
+	 *
+	 * @param string $key             Fully qualified URL (may contain `*` wildcards).
+	 * @param bool   $allow_wildcards Whether `*` should match any substring.
+	 * @return string Regular expression including delimiters.
+	 */
+	private function build_gone_regex( $key, $allow_wildcards ) {
+		if ( ! $allow_wildcards ) {
+			return '|^' . preg_quote( $key, '|' ) . '$|i';
+		}
+
+		$parts = preg_split( '/(\*)/', $key, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY );
+
+		if ( ! is_array( $parts ) ) {
+			return '|^' . preg_quote( $key, '|' ) . '$|i';
+		}
+
+		foreach ( $parts as &$part ) {
+			if ( '*' !== $part ) {
+				$part = preg_quote( $part, '|' );
+			}
+		}
+		unset( $part );
+
+		$parts = str_replace( '*', '.*', $parts );
+
+		return '|^' . implode( '', $parts ) . '$|i';
+	}
+
+	/**
+	 * SQL LIKE pattern matching wildcard gone_regex values.
+	 *
+	 * Wildcard rules compiled by this plugin contain an unescaped `.*`.
+	 * Literal asterisks are stored as `\*`, so this distinguishes intentional
+	 * wildcard patterns from promoted 404 URLs that merely contain `*`.
+	 *
+	 * @return string SQL LIKE pattern matching wildcard gone_regex values.
+	 */
+	private function wildcard_regex_like() {
+		return '%.*%';
 	}
 
 	/**
@@ -218,7 +317,7 @@ class MCLV_410_Plugin {
 		// $like_op is a fixed internal string ('' or 'NOT'), never derived from user input.
 		$like_op = $wildcard ? '' : 'NOT';
 
-		return $this->paginate_query( "is_404 = %d AND gone_key {$like_op} LIKE %s", array( 0, '%*%' ), 'gone_key ASC', $page, $per_page );
+		return $this->paginate_query( "is_404 = %d AND gone_regex {$like_op} LIKE %s", array( 0, $this->wildcard_regex_like() ), 'gone_key ASC', $page, $per_page );
 	}
 
 	/**
@@ -270,7 +369,8 @@ class MCLV_410_Plugin {
 	 *
 	 * Skips when 404 logging is disabled or the key already exists.
 	 *
-	 * @param string $key    Fully qualified URL (supports * wildcards).
+	 * @param string $key    Fully qualified URL. Manual 410 entries may include `*` wildcards;
+	 *                       logged 404s always treat `*` as a literal character.
 	 * @param bool   $is_404 Whether this entry represents a logged 404 hit.
 	 * @return int|false Number of rows inserted (1), 0 if the key already exists or
 	 *                    logging is disabled, or false on a database error.
@@ -284,15 +384,8 @@ class MCLV_410_Plugin {
 			return 0;
 		}
 
-		// build regex.
-		$parts = preg_split( '/(\*)/', $key, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY );
-		foreach ( $parts as &$part ) {
-			if ( '*' !== $part ) {
-				$part = preg_quote( $part, '|' );
-			}
-		}
-		$parts = str_replace( '*', '.*', $parts );
-		$regex = '|^' . implode( '', $parts ) . '$|i';
+		// Logged 404s always match literally; only manual 410 entries may use * wildcards.
+		$regex = $this->build_gone_regex( $key, ! $is_404 );
 
 		// avoid duplicates - messy but MySQL doesn't allow url-length unique keys.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, checking for duplicates before insert.
@@ -320,6 +413,8 @@ class MCLV_410_Plugin {
 
 		if ( false === $inserted ) {
 			$this->log_db_error( 'add_link' );
+		} elseif ( $inserted && ! $is_404 ) {
+			$this->invalidate_links_cache();
 		}
 
 		// Don't let 404 list grow forever.
@@ -374,15 +469,23 @@ class MCLV_410_Plugin {
 	private function convert_404( $key ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, update operation.
-		return $wpdb->query(
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, update operation; cache invalidated below.
+		$updated = $wpdb->query(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"UPDATE {$this->table} SET is_404 = %d WHERE gone_key = %s LIMIT 1",
+				"UPDATE {$this->table} SET is_404 = %d, gone_regex = %s WHERE gone_key = %s AND is_404 = %d LIMIT 1",
 				0,
-				$key
+				$this->build_gone_regex( $key, false ),
+				$key,
+				1
 			)
 		);
+
+		if ( $updated ) {
+			$this->invalidate_links_cache();
+		}
+
+		return $updated;
 	}
 
 	/**
@@ -397,22 +500,28 @@ class MCLV_410_Plugin {
 	private function remove_link( $key ) {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, delete operation.
-		return $wpdb->query(
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, delete operation; cache invalidated below.
+		$deleted = $wpdb->query(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				"DELETE FROM {$this->table} WHERE gone_key = %s",
 				$key
 			)
 		);
+
+		if ( $deleted ) {
+			$this->invalidate_links_cache();
+		}
+
+		return $deleted;
 	}
 
 	/**
 	 * Promote a batch of logged 404 entries (by primary key) to 410 entries.
 	 *
-	 * IDs are split into chunks of self::BULK_CHUNK_SIZE and processed with a
-	 * single `UPDATE ... WHERE gone_id IN (...)` query per chunk, rather than one
-	 * query per row. Only rows that are currently logged 404s (is_404 = 1) are
+	 * IDs are split into chunks of self::BULK_CHUNK_SIZE. Each matching logged
+	 * 404 is promoted with a literal regex so a stored `*` cannot become a
+	 * wildcard. Only rows that are currently logged 404s (is_404 = 1) are
 	 * affected, so IDs belonging to existing 410 entries are silently ignored.
 	 *
 	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
@@ -429,21 +538,46 @@ class MCLV_410_Plugin {
 		foreach ( array_chunk( $ids, self::BULK_CHUNK_SIZE ) as $chunk ) {
 			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom table, bulk update restricted to primary keys.
-			$updated = $wpdb->query(
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, fetch rows about to be promoted.
+			$rows = $wpdb->get_results(
 				$wpdb->prepare(
 					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $placeholders contains only %d tokens generated from count( $chunk ); values are bound via prepare() below.
-					"UPDATE {$this->table} SET is_404 = 0 WHERE is_404 = 1 AND gone_id IN ( {$placeholders} )",
+					"SELECT gone_id, gone_key FROM {$this->table} WHERE is_404 = 1 AND gone_id IN ( {$placeholders} )",
 					$chunk
 				)
 			);
 
-			if ( false === $updated ) {
+			if ( ! is_array( $rows ) ) {
 				$this->log_db_error( 'bulk_promote_404_ids' );
 				continue;
 			}
 
-			$result['updated'] += $updated;
+			foreach ( $rows as $row ) {
+				// Rewrite the matcher as a literal so a logged URL containing *
+				// cannot become a wildcard 410 rule when an admin promotes it.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, promote one logged 404 and store a literal regex.
+				$updated = $wpdb->query(
+					$wpdb->prepare(
+						// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						"UPDATE {$this->table} SET is_404 = %d, gone_regex = %s WHERE gone_id = %d AND is_404 = %d LIMIT 1",
+						0,
+						$this->build_gone_regex( $row->gone_key, false ),
+						$row->gone_id,
+						1
+					)
+				);
+
+				if ( false === $updated ) {
+					$this->log_db_error( 'bulk_promote_404_ids' );
+					continue;
+				}
+
+				$result['updated'] += $updated;
+			}
+		}
+
+		if ( $result['updated'] > 0 ) {
+			$this->invalidate_links_cache();
 		}
 
 		return $result;
@@ -475,8 +609,8 @@ class MCLV_410_Plugin {
 		$like_args   = array();
 
 		if ( null !== $wildcard ) {
-			$like_clause = $wildcard ? ' AND gone_key LIKE %s' : ' AND gone_key NOT LIKE %s';
-			$like_args   = array( '%*%' );
+			$like_clause = $wildcard ? ' AND gone_regex LIKE %s' : ' AND gone_regex NOT LIKE %s';
+			$like_args   = array( $this->wildcard_regex_like() );
 		}
 
 		foreach ( array_chunk( $ids, self::BULK_CHUNK_SIZE ) as $chunk ) {
@@ -498,6 +632,10 @@ class MCLV_410_Plugin {
 			}
 
 			$result['deleted'] += $deleted;
+		}
+
+		if ( $result['deleted'] > 0 ) {
+			$this->invalidate_links_cache();
 		}
 
 		return $result;
@@ -585,9 +723,11 @@ class MCLV_410_Plugin {
 			}
 
 			delete_option( 'mclv_410_links_list' );   // remove old option.
+			$this->invalidate_links_cache();
 		}
 
 		update_option( 'mclv_410_options_version', self::DB_VERSION );
+		$this->invalidate_links_cache();
 	}
 
 	/**
@@ -1058,6 +1198,16 @@ class MCLV_410_Plugin {
 		$wp_path   = wp_parse_url( home_url( '/' ), PHP_URL_PATH );
 		$link_path = wp_parse_url( $link, PHP_URL_PATH );
 
+		// wp_parse_url() returns null when a URL has no path and false on failure.
+		// PHP 8.1+ deprecates passing those values to strpos().
+		if ( ! is_string( $wp_path ) ) {
+			$wp_path = '';
+		}
+
+		if ( ! is_string( $link_path ) ) {
+			return false;
+		}
+
 		if ( 0 !== strpos( $link_path, $wp_path ) ) {
 			return false;
 		}
@@ -1234,6 +1384,7 @@ class MCLV_410_Plugin {
 
 			if ( 1 === $match_result ) {
 				define( 'DONOTCACHEPAGE', true );
+				nocache_headers();
 				status_header( 410 );
 
 				/**
