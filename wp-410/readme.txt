@@ -3,7 +3,7 @@ Contributors: solarissmoke, XanderCalvert
 Tags: error, gone, robots
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -36,6 +36,12 @@ The plugin has been tested with the following caching plugins, and should work e
 I have not tested it with other caching plugins, and there is a high chance that it **will not work** with many of them. Most of them will cache the response as if it is a 404 (page not found) response, and issue a 404 response header instead of a 410 response header.
 
 == Changelog ==
+
+= 1.2.2 =
+* Compatibility: Tested and confirmed working on WordPress 7.2.
+* Hardened 410 matching so logged 404 URLs containing `*` are treated literally when promoted, instead of becoming wildcard rules.
+* Cached active 410 links in the object cache and transients (invalidated automatically on writes) and added `nocache_headers()` to 410 responses.
+* Fixed a PHP 8.1+ deprecation when parsing URLs without a path component, guarded `DONOTCACHEPAGE` against redefinition, and updated uninstall to clean up all sites on WordPress Multisite.
 
 = 1.2.1 =
 * The "Maximum number of 404 errors to keep" setting is now capped at 10,000 to prevent unbounded growth of the logged-404s table.
