@@ -49,6 +49,12 @@ I have not tested it with other caching plugins, and there is a high chance that
 
 == Changelog ==
 
+= 1.3.0 =
+* **New:** Added WP-CLI commands under `wp wp-410`: `list`, `add`, `delete`, `promote`, `clear-404s`, `get-max-404s`, `set-max-404s`, and `status`.
+* List and status commands support table, JSON, and CSV output.
+* `delete`, `promote --all`, and `clear-404s` ask for confirmation unless `--yes` is passed.
+* **Bugfix:** Manually adding a URL that was only logged as a 404 now adds it to the 410 list, in both the admin form and WP-CLI.
+
 = 1.2.2 =
 * Compatibility: Tested and confirmed working on WordPress 7.2.
 * Hardened 410 matching so logged 404 URLs containing `*` are treated literally when promoted, instead of becoming wildcard rules.
