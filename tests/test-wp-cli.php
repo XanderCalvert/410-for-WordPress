@@ -190,6 +190,31 @@ class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 		$this->cli->add( array( $this->site_url_for( '/already-there/' ) ), array() );
 		$this->assertNotEmpty( WP_CLI::$warnings );
 		$this->assertSame( 1, $this->count_rows( 0 ) );
+
+		$too_long = $this->site_url_for( '/' . str_repeat( 'a', 520 ) . '/' );
+		$this->expect_cli_error(
+			function () use ( $too_long ) {
+				$this->cli->add( array( $too_long ), array() );
+			},
+			'512-character storage limit'
+		);
+	}
+
+	/**
+	 * Adding a URL that is currently a logged 404 should promote it to a 410 entry.
+	 *
+	 * @return void
+	 */
+	public function test_add_promotes_matching_logged_404() {
+		$id = $this->insert_link_row( $this->site_url_for( '/was-404/' ), true );
+
+		$this->cli->add( array( $this->site_url_for( '/was-404/' ) ), array() );
+
+		$row = $this->plugin->get_entry_by_id( $id );
+		$this->assertNotNull( $row );
+		$this->assertSame( 0, (int) $row->is_404 );
+		$this->assertSame( 1, $this->count_rows( 0 ) );
+		$this->assertSame( 0, $this->count_rows( 1 ) );
 	}
 
 	/**
@@ -202,11 +227,17 @@ class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 		$wild_id = $this->insert_link_row( $this->site_url_for( '/delete-wild/*' ) );
 		$this->insert_link_row( $this->site_url_for( '/keep-404/' ), true );
 
-		$this->cli->delete( array( $this->site_url_for( '/delete-me/' ) ), array() );
+		$this->cli->delete( array( $this->site_url_for( '/delete-me/' ) ), array( 'yes' => true ) );
 		$this->assertNull( $this->plugin->get_entry_by_id( $url_id ) );
 
 		WP_CLI::reset();
-		$this->cli->delete( array(), array( 'id' => (string) $wild_id ) );
+		$this->cli->delete(
+			array(),
+			array(
+				'id'  => (string) $wild_id,
+				'yes' => true,
+			)
+		);
 		$this->assertNull( $this->plugin->get_entry_by_id( $wild_id ) );
 		$this->assertSame( 1, $this->count_rows( 1 ) );
 	}
@@ -222,23 +253,49 @@ class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 
 		$this->expect_cli_error(
 			function () {
-				$this->cli->delete( array(), array() );
+				$this->cli->delete( array(), array( 'yes' => true ) );
 			},
 			'Please provide at least one 410 URL or --id to delete.'
 		);
 
 		$this->expect_cli_error(
 			function () {
-				$this->cli->delete( array( $this->site_url_for( '/does-not-exist/' ) ), array() );
+				$this->cli->delete( array( $this->site_url_for( '/does-not-exist/' ) ), array( 'yes' => true ) );
 			},
 			'No stored entry matched'
 		);
 
 		$this->expect_cli_error(
 			function () use ( $miss_id ) {
-				$this->cli->delete( array(), array( 'id' => (string) $miss_id ) );
+				$this->cli->delete(
+					array(),
+					array(
+						'id'  => (string) $miss_id,
+						'yes' => true,
+					)
+				);
 			},
 			'logged 404'
+		);
+
+		$this->expect_cli_error(
+			function () use ( $gone_id ) {
+				$this->cli->delete(
+					array(),
+					array(
+						'id'  => $gone_id . 'abc',
+						'yes' => true,
+					)
+				);
+			},
+			'Invalid --id value'
+		);
+
+		$this->expect_cli_error(
+			function () use ( $gone_id ) {
+				$this->cli->delete( array(), array( 'id' => (string) $gone_id ) );
+			},
+			'Cancelled.'
 		);
 
 		$this->assertNotNull( $this->plugin->get_entry_by_id( $gone_id ) );
@@ -262,9 +319,50 @@ class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 		$this->assertSame( 0, (int) $this->plugin->get_entry_by_id( $id )->is_404 );
 
 		WP_CLI::reset();
-		$this->cli->promote( array(), array( 'all' => true ) );
+		$this->cli->promote(
+			array(),
+			array(
+				'all' => true,
+				'yes' => true,
+			)
+		);
 		$this->assertSame( 0, $this->count_rows( 1 ) );
 		$this->assertSame( 3, $this->count_rows( 0 ) );
+	}
+
+	/**
+	 * Promote --all should require confirmation.
+	 *
+	 * @return void
+	 */
+	public function test_promote_all_requires_confirmation() {
+		$this->insert_link_row( $this->site_url_for( '/promote-all-confirm/' ), true );
+
+		$this->expect_cli_error(
+			function () {
+				$this->cli->promote( array(), array( 'all' => true ) );
+			},
+			'Cancelled.'
+		);
+		$this->assertSame( 1, $this->count_rows( 1 ) );
+	}
+
+	/**
+	 * Promoting a logged 404 that contains `*` should keep the matcher literal.
+	 *
+	 * @return void
+	 */
+	public function test_cli_promote_keeps_asterisk_literal() {
+		$path = '/literal-star/*/page/';
+		$id   = $this->insert_link_row( $this->site_url_for( $path ), true );
+
+		$this->cli->promote( array( $this->site_url_for( $path ) ), array() );
+
+		$row = $this->plugin->get_entry_by_id( $id );
+		$this->assertNotNull( $row );
+		$this->assertSame( 0, (int) $row->is_404 );
+		$this->assertSame( '|^' . preg_quote( $this->site_url_for( $path ), '|' ) . '$|i', $row->gone_regex );
+		$this->assertStringNotContainsString( '.*', $row->gone_regex );
 	}
 
 	/**
@@ -341,6 +439,27 @@ class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 		WP_CLI::reset();
 		$this->cli->clear_404s( array(), array() );
 		$this->assertContains( 'No logged 404 entries to clear.', WP_CLI::$successes );
+	}
+
+	/**
+	 * Unknown entry types should be rejected instead of falling back to 410 rows.
+	 *
+	 * @return void
+	 */
+	public function test_get_entries_rejects_unknown_type() {
+		$this->assertFalse( $this->plugin->get_entries( 'draft' ) );
+	}
+
+	/**
+	 * Clearing logged 404s should return the deleted row count.
+	 *
+	 * @return void
+	 */
+	public function test_clear_logged_404s_returns_deleted_count() {
+		$this->insert_link_row( $this->site_url_for( '/clear-count/' ), true );
+
+		$this->assertSame( 1, $this->plugin->clear_logged_404s() );
+		$this->assertSame( 0, $this->count_rows( 1 ) );
 	}
 
 	/**
