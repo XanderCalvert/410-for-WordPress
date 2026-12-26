@@ -57,6 +57,15 @@ class MCLV_410_Plugin {
 	const MAX_MANUAL_URLS = 500;
 
 	/**
+	 * Maximum length of a stored URL key or regex matcher.
+	 *
+	 * Matches the VARCHAR(512) columns on the plugin table.
+	 *
+	 * @var int
+	 */
+	const MAX_KEY_LENGTH = 512;
+
+	/**
 	 * Nonce action/name shared by all settings-page forms.
 	 *
 	 * @var string
@@ -387,6 +396,10 @@ class MCLV_410_Plugin {
 		// Logged 404s always match literally; only manual 410 entries may use * wildcards.
 		$regex = $this->build_gone_regex( $key, ! $is_404 );
 
+		if ( strlen( $key ) > self::MAX_KEY_LENGTH || strlen( $regex ) > self::MAX_KEY_LENGTH ) {
+			return false;
+		}
+
 		// avoid duplicates - messy but MySQL doesn't allow url-length unique keys.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, checking for duplicates before insert.
 		$count = (int) $wpdb->get_var(
@@ -398,6 +411,15 @@ class MCLV_410_Plugin {
 		);
 
 		if ( $count > 0 ) {
+			// A manual 410 add should promote a matching logged 404 instead of treating it as a duplicate.
+			if ( ! $is_404 ) {
+				$existing = $this->get_entry_by_key( $key );
+				if ( $existing && 1 === (int) $existing->is_404 ) {
+					$updated = $this->convert_404( $key );
+					return false === $updated ? false : (int) $updated;
+				}
+			}
+
 			return 0;
 		}
 
@@ -1002,6 +1024,11 @@ class MCLV_410_Plugin {
 				continue;
 			}
 
+			if ( ! $this->is_within_storage_limit( $link ) ) {
+				$invalid[] = $link;
+				continue;
+			}
+
 			$result = $this->add_link( $link );
 
 			if ( false === $result ) {
@@ -1185,15 +1212,289 @@ class MCLV_410_Plugin {
 	}
 
 	/**
+	 * Fetch stored entries for listing outside the paginated admin tables.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param string $type One of 'url', 'wildcard', '404', '410', or 'all'.
+	 * @return object[]|false Rows with gone_id, gone_key, gone_regex, and is_404, or false for an unknown type.
+	 */
+	public function get_entries( $type = '410' ) {
+		global $wpdb;
+
+		$allowed = array( 'url', 'wildcard', '404', '410', 'all' );
+		if ( ! in_array( $type, $allowed, true ) ) {
+			return false;
+		}
+
+		if ( '404' === $type || 'all' === $type ) {
+			$this->concat_404_list();
+		}
+
+		$where_sql  = '1=1';
+		$where_args = array();
+		$order_sql  = 'gone_key ASC';
+
+		if ( 'url' === $type ) {
+			$where_sql  = 'is_404 = %d AND gone_regex NOT LIKE %s';
+			$where_args = array( 0, $this->wildcard_regex_like() );
+		} elseif ( 'wildcard' === $type ) {
+			$where_sql  = 'is_404 = %d AND gone_regex LIKE %s';
+			$where_args = array( 0, $this->wildcard_regex_like() );
+		} elseif ( '404' === $type ) {
+			$where_sql  = 'is_404 = %d';
+			$where_args = array( 1 );
+			$order_sql  = 'gone_id DESC';
+		} elseif ( '410' === $type ) {
+			$where_sql  = 'is_404 = %d';
+			$where_args = array( 0 );
+		} else {
+			$order_sql = 'is_404 ASC, gone_key ASC';
+		}
+
+		if ( empty( $where_args ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table listing for CLI/admin integrations.
+			$items = $wpdb->get_results(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name and ORDER BY are internal; no user input is interpolated.
+				"SELECT gone_id, gone_key, gone_regex, is_404 FROM {$this->table} WHERE {$where_sql} ORDER BY {$order_sql}"
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table listing for CLI/admin integrations.
+			$items = $wpdb->get_results(
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $where_sql/$order_sql are internal; placeholder count matches $where_args.
+					"SELECT gone_id, gone_key, gone_regex, is_404 FROM {$this->table} WHERE {$where_sql} ORDER BY {$order_sql}",
+					$where_args
+				)
+			);
+		}
+
+		return is_array( $items ) ? $items : array();
+	}
+
+	/**
+	 * Look up a stored entry by its URL key.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param string $key Fully qualified URL key.
+	 * @return object|null Row object, or null when no match exists.
+	 */
+	public function get_entry_by_key( $key ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table lookup by unique-enough key.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT gone_id, gone_key, gone_regex, is_404 FROM {$this->table} WHERE gone_key = %s LIMIT 1",
+				$key
+			)
+		);
+
+		return $row ? $row : null;
+	}
+
+	/**
+	 * Look up a stored entry by its primary key.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param int $id gone_id value.
+	 * @return object|null Row object, or null when no match exists.
+	 */
+	public function get_entry_by_id( $id ) {
+		global $wpdb;
+
+		$id = absint( $id );
+		if ( $id < 1 ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table lookup by primary key.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT gone_id, gone_key, gone_regex, is_404 FROM {$this->table} WHERE gone_id = %d LIMIT 1",
+				$id
+			)
+		);
+
+		return $row ? $row : null;
+	}
+
+	/**
+	 * Whether a stored regex represents an intentional wildcard rule.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param object|string $entry_or_regex Row object with gone_regex, or a regex string.
+	 * @return bool
+	 */
+	public function is_wildcard_entry( $entry_or_regex ) {
+		$regex = is_object( $entry_or_regex ) && isset( $entry_or_regex->gone_regex ) ? $entry_or_regex->gone_regex : (string) $entry_or_regex;
+
+		return false !== strpos( $regex, '.*' );
+	}
+
+	/**
+	 * Whether a manual URL and its matcher fit the table column limits.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param string $key Fully qualified URL. May include `*` wildcards.
+	 * @return bool
+	 */
+	public function is_within_storage_limit( $key ) {
+		if ( strlen( $key ) > self::MAX_KEY_LENGTH ) {
+			return false;
+		}
+
+		return strlen( $this->build_gone_regex( $key, true ) ) <= self::MAX_KEY_LENGTH;
+	}
+
+	/**
+	 * Add a manual 410 URL or wildcard pattern.
+	 *
+	 * Callers must sanitise and validate `$key` first. A matching logged 404 is
+	 * promoted to a 410 entry instead of being treated as a duplicate.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param string $key Fully qualified URL. May include `*` wildcards.
+	 * @return int|false Number of rows inserted or promoted (1), 0 if a 410 entry already exists, or false on a database or storage-limit error.
+	 */
+	public function add_manual_url( $key ) {
+		return $this->add_link( $key, false );
+	}
+
+	/**
+	 * Delete 410 entries by primary key.
+	 *
+	 * Logged 404 rows are ignored, matching the admin delete tables.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
+	 * @return array{requested:int,deleted:int} Number of IDs requested and rows actually deleted.
+	 */
+	public function delete_410_ids( array $ids ) {
+		return $this->bulk_delete_ids( $ids, null );
+	}
+
+	/**
+	 * Promote logged 404 entries to 410 entries by primary key.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
+	 * @return array{requested:int,updated:int} Number of IDs requested and rows actually updated.
+	 */
+	public function promote_404_ids( array $ids ) {
+		return $this->bulk_promote_404_ids( $ids );
+	}
+
+	/**
+	 * Delete every logged 404 entry.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @return int|false Number of rows deleted, or false on a database error.
+	 */
+	public function clear_logged_404s() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, delete operation for logged 404s.
+		$deleted = $wpdb->query(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"DELETE FROM {$this->table} WHERE is_404 = %d",
+				1
+			)
+		);
+
+		if ( false === $deleted ) {
+			$this->log_db_error( 'clear_logged_404s' );
+			return false;
+		}
+
+		return (int) $deleted;
+	}
+
+	/**
+	 * Current maximum number of logged 404 entries to retain.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @return int
+	 */
+	public function get_max_404s() {
+		return (int) $this->max_404_list_length();
+	}
+
+	/**
+	 * Update the maximum-404s-to-keep option, using the same cap as the admin form.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param int $max Requested maximum. Values above 10,000 are capped.
+	 * @return int Stored maximum.
+	 */
+	public function set_max_404s( $max ) {
+		$max = min( absint( $max ), 10000 );
+		update_option( 'mclv_410_max_404s', $max );
+
+		return $max;
+	}
+
+	/**
+	 * Whether the active theme provides a custom 410.php template.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @return bool
+	 */
+	public function has_410_template() {
+		return (bool) locate_template( '410.php' );
+	}
+
+	/**
+	 * Page-caching notice data shown on the admin settings screen.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @return array{detected:string[],has_drop_in:bool}|null Null when WP_CACHE is not enabled.
+	 */
+	public function get_cache_status() {
+		return $this->get_cache_notice();
+	}
+
+	/**
 	 * Determine if a URL can be handled by the current WordPress install.
 	 *
 	 * Checks path prefix and, when permalinks are off, ensures the URL is not
 	 * a pretty permalink format.
 	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
 	 * @param string $link Fully qualified URL to validate.
 	 * @return bool
 	 */
-	private function is_valid_url( $link ) {
+	public function is_valid_url( $link ) {
 		// Determine whether WP will handle a request for this URL.
 		$wp_path   = wp_parse_url( home_url( '/' ), PHP_URL_PATH );
 		$link_path = wp_parse_url( $link, PHP_URL_PATH );
@@ -1418,4 +1719,16 @@ class MCLV_410_Plugin {
 }
 
 // Bootstrap the plugin.
-new MCLV_410_Plugin();
+/**
+ * Plugin instance shared with the WP-CLI commands.
+ *
+ * @since 1.3.0
+ * @internal
+ * @var MCLV_410_Plugin $mclv_410_plugin
+ */
+$GLOBALS['mclv_410_plugin'] = new MCLV_410_Plugin();
+
+// Load WP-CLI commands only in a WP-CLI request.
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once plugin_dir_path( __FILE__ ) . 'cli/class-mclv-410-cli.php';
+}

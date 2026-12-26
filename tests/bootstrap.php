@@ -60,3 +60,5 @@ tests_add_filter( 'muplugins_loaded', 'mclv_410_manually_load_plugin' );
 require $_tests_dir . '/includes/bootstrap.php';
 
 require_once __DIR__ . '/class-mclv-410-test-case.php';
+require_once __DIR__ . '/class-mclv-410-cli-stubs.php';
+require_once __DIR__ . '/cli-format-items.php';

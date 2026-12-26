@@ -26,6 +26,18 @@ The default message is a simple plain text message that reads "Sorry, the page y
 
 If you want to customise the message, just place a template file called `410.php` in your theme folder, and the plugin will automatically use that instead. Take a look at your theme's `404.php` file to see how the template needs to be structured. You can also hook into the `mclv_410_response` action to trigger any specific events for queries resulting in a 410 response.
 
+= Can I manage 410 URLs with WP-CLI? =
+
+Yes. When WP-CLI is available, the plugin registers `wp wp-410` commands for the same tasks as the admin screen:
+
+* `wp wp-410 list` lists 410 URLs and wildcard patterns. Use `--type=404` to list logged 404s, and `--format=table|json|csv` to change the output.
+* `wp wp-410 add <url>...` adds one or more fully qualified URLs. Use `*` as a wildcard.
+* `wp wp-410 delete <url>...` or `wp wp-410 delete --id=<id>` removes 410 entries. Add `--yes` to skip the confirmation prompt.
+* `wp wp-410 promote <url>...`, `--id=<id>`, or `--all` promotes logged 404s to the 410 list. `--all` asks for confirmation unless `--yes` is set.
+* `wp wp-410 clear-404s --yes` clears every logged 404 entry.
+* `wp wp-410 get-max-404s` and `wp wp-410 set-max-404s <number>` read or update the maximum number of logged 404s to keep. Use `0` to disable logging.
+* `wp wp-410 status` shows entry counts, the max-404s setting, whether a `410.php` template is present, and whether page caching is enabled.
+
 = Will this plugin work if a caching/performance plugin is active ? =
 
 The plugin has been tested with the following caching plugins, and should work even if they are active:
@@ -36,6 +48,12 @@ The plugin has been tested with the following caching plugins, and should work e
 I have not tested it with other caching plugins, and there is a high chance that it **will not work** with many of them. Most of them will cache the response as if it is a 404 (page not found) response, and issue a 404 response header instead of a 410 response header.
 
 == Changelog ==
+
+= 1.3.0 =
+* **New:** Added WP-CLI commands under `wp wp-410`: `list`, `add`, `delete`, `promote`, `clear-404s`, `get-max-404s`, `set-max-404s`, and `status`.
+* List and status commands support table, JSON, and CSV output.
+* `delete`, `promote --all`, and `clear-404s` ask for confirmation unless `--yes` is passed.
+* **Bugfix:** Manually adding a URL that was only logged as a 404 now adds it to the 410 list, in both the admin form and WP-CLI.
 
 = 1.2.2 =
 * Compatibility: Tested and confirmed working on WordPress 7.2.

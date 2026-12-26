@@ -30,6 +30,27 @@ class Test_MCLV_410_Bulk_Operations extends MCLV_410_Test_Case {
 	}
 
 	/**
+	 * Manually adding a URL that is currently a logged 404 should promote it.
+	 *
+	 * @return void
+	 */
+	public function test_manual_add_promotes_matching_logged_404() {
+		$id = $this->insert_link_row( $this->site_url_for( '/admin-was-404/' ), true );
+
+		$result = $this->submit_settings_form(
+			array_merge(
+				$this->form_fields( 'add_manual_urls' ),
+				array( 'links_to_add' => $this->site_url_for( '/admin-was-404/' ) )
+			)
+		);
+
+		$this->assertSame( 'success', $result['notice']['type'] );
+		$this->assertSame( 1, $this->count_rows( 0 ) );
+		$this->assertSame( 0, $this->count_rows( 1 ) );
+		$this->assertSame( 0, (int) $this->plugin->get_entry_by_id( $id )->is_404 );
+	}
+
+	/**
 	 * Selected 404s should be promoted to 410 entries.
 	 *
 	 * @return void
