@@ -32,8 +32,8 @@ Yes. When WP-CLI is available, the plugin registers `wp mclv-410` commands for t
 
 * `wp mclv-410 list` lists 410 URLs and wildcard patterns. Use `--type=404` to list logged 404s, and `--format=table|json|csv` to change the output.
 * `wp mclv-410 add <url>...` adds one or more fully qualified URLs. Use `*` as a wildcard.
-* `wp mclv-410 delete <url>...` or `wp mclv-410 delete --id=<id>` removes 410 entries.
-* `wp mclv-410 promote <url>...`, `--id=<id>`, or `--all` promotes logged 404s to the 410 list.
+* `wp mclv-410 delete <url>...` or `wp mclv-410 delete --id=<id>` removes 410 entries. Add `--yes` to skip the confirmation prompt.
+* `wp mclv-410 promote <url>...`, `--id=<id>`, or `--all` promotes logged 404s to the 410 list. `--all` asks for confirmation unless `--yes` is set.
 * `wp mclv-410 clear-404s --yes` clears every logged 404 entry.
 * `wp mclv-410 get-max-404s` and `wp mclv-410 set-max-404s <number>` read or update the maximum number of logged 404s to keep. Use `0` to disable logging.
 * `wp mclv-410 status` shows entry counts, the max-404s setting, whether a `410.php` template is present, and whether page caching is enabled.

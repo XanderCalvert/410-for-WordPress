@@ -58,14 +58,14 @@ wp mclv-410 list --type=404 --format=csv
 wp mclv-410 add "https://example.org/removed-page/"
 wp mclv-410 add "https://example.org/old-one/" "https://example.org/old-section/*"
 
-# Delete 410 entries by URL or ID.
-wp mclv-410 delete "https://example.org/removed-page/"
-wp mclv-410 delete --id=12,15
+# Delete 410 entries by URL or ID. Add --yes to skip the confirmation prompt.
+wp mclv-410 delete "https://example.org/removed-page/" --yes
+wp mclv-410 delete --id=12,15 --yes
 
-# Promote logged 404s to the 410 list.
+# Promote logged 404s to the 410 list. --all asks for confirmation unless --yes is set.
 wp mclv-410 promote "https://example.org/missing-page/"
 wp mclv-410 promote --id=8
-wp mclv-410 promote --all
+wp mclv-410 promote --all --yes
 
 # Clear every logged 404 entry.
 wp mclv-410 clear-404s --yes
