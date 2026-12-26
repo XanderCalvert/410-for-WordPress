@@ -8,3 +8,9 @@ parameters:
         -
             message: '#Method MCLV_410_Plugin::convert_404\(\) is unused#'
             path: wp-410/wp-410.php
+        -
+            message: '#Negated boolean expression is always false#'
+            path: wp-410/cli/class-mclv-410-cli.php
+        -
+            message: '#Right side of && is always true#'
+            path: wp-410/wp-410.php

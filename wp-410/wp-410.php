@@ -1628,4 +1628,9 @@ class MCLV_410_Plugin {
 }
 
 // Bootstrap the plugin.
-new MCLV_410_Plugin();
+$GLOBALS['mclv_410_plugin'] = new MCLV_410_Plugin();
+
+// Load WP-CLI commands only in a WP-CLI request.
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once plugin_dir_path( __FILE__ ) . 'cli/class-mclv-410-cli.php';
+}
