@@ -57,6 +57,15 @@ class MCLV_410_Plugin {
 	const MAX_MANUAL_URLS = 500;
 
 	/**
+	 * Maximum length of a stored URL key or regex matcher.
+	 *
+	 * Matches the VARCHAR(512) columns on the plugin table.
+	 *
+	 * @var int
+	 */
+	const MAX_KEY_LENGTH = 512;
+
+	/**
 	 * Nonce action/name shared by all settings-page forms.
 	 *
 	 * @var string
@@ -387,6 +396,10 @@ class MCLV_410_Plugin {
 		// Logged 404s always match literally; only manual 410 entries may use * wildcards.
 		$regex = $this->build_gone_regex( $key, ! $is_404 );
 
+		if ( strlen( $key ) > self::MAX_KEY_LENGTH || strlen( $regex ) > self::MAX_KEY_LENGTH ) {
+			return false;
+		}
+
 		// avoid duplicates - messy but MySQL doesn't allow url-length unique keys.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table, checking for duplicates before insert.
 		$count = (int) $wpdb->get_var(
@@ -398,6 +411,15 @@ class MCLV_410_Plugin {
 		);
 
 		if ( $count > 0 ) {
+			// A manual 410 add should promote a matching logged 404 instead of treating it as a duplicate.
+			if ( ! $is_404 ) {
+				$existing = $this->get_entry_by_key( $key );
+				if ( $existing && 1 === (int) $existing->is_404 ) {
+					$updated = $this->convert_404( $key );
+					return false === $updated ? false : (int) $updated;
+				}
+			}
+
 			return 0;
 		}
 
@@ -1002,6 +1024,11 @@ class MCLV_410_Plugin {
 				continue;
 			}
 
+			if ( ! $this->is_within_storage_limit( $link ) ) {
+				$invalid[] = $link;
+				continue;
+			}
+
 			$result = $this->add_link( $link );
 
 			if ( false === $result ) {
@@ -1187,15 +1214,18 @@ class MCLV_410_Plugin {
 	/**
 	 * Fetch stored entries for listing outside the paginated admin tables.
 	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
 	 * @param string $type One of 'url', 'wildcard', '404', '410', or 'all'.
-	 * @return object[] Rows with gone_id, gone_key, gone_regex, and is_404.
+	 * @return object[]|false Rows with gone_id, gone_key, gone_regex, and is_404, or false for an unknown type.
 	 */
 	public function get_entries( $type = '410' ) {
 		global $wpdb;
 
 		$allowed = array( 'url', 'wildcard', '404', '410', 'all' );
 		if ( ! in_array( $type, $allowed, true ) ) {
-			$type = '410';
+			return false;
 		}
 
 		if ( '404' === $type || 'all' === $type ) {
@@ -1246,6 +1276,9 @@ class MCLV_410_Plugin {
 	/**
 	 * Look up a stored entry by its URL key.
 	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
 	 * @param string $key Fully qualified URL key.
 	 * @return object|null Row object, or null when no match exists.
 	 */
@@ -1266,6 +1299,9 @@ class MCLV_410_Plugin {
 
 	/**
 	 * Look up a stored entry by its primary key.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @param int $id gone_id value.
 	 * @return object|null Row object, or null when no match exists.
@@ -1293,6 +1329,9 @@ class MCLV_410_Plugin {
 	/**
 	 * Whether a stored regex represents an intentional wildcard rule.
 	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
 	 * @param object|string $entry_or_regex Row object with gone_regex, or a regex string.
 	 * @return bool
 	 */
@@ -1303,10 +1342,33 @@ class MCLV_410_Plugin {
 	}
 
 	/**
-	 * Add a manual 410 URL or wildcard pattern.
+	 * Whether a manual URL and its matcher fit the table column limits.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @param string $key Fully qualified URL. May include `*` wildcards.
-	 * @return int|false Number of rows inserted (1), 0 if the key already exists, or false on a database error.
+	 * @return bool
+	 */
+	public function is_within_storage_limit( $key ) {
+		if ( strlen( $key ) > self::MAX_KEY_LENGTH ) {
+			return false;
+		}
+
+		return strlen( $this->build_gone_regex( $key, true ) ) <= self::MAX_KEY_LENGTH;
+	}
+
+	/**
+	 * Add a manual 410 URL or wildcard pattern.
+	 *
+	 * Callers must sanitise and validate `$key` first. A matching logged 404 is
+	 * promoted to a 410 entry instead of being treated as a duplicate.
+	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @param string $key Fully qualified URL. May include `*` wildcards.
+	 * @return int|false Number of rows inserted or promoted (1), 0 if a 410 entry already exists, or false on a database or storage-limit error.
 	 */
 	public function add_manual_url( $key ) {
 		return $this->add_link( $key, false );
@@ -1316,6 +1378,9 @@ class MCLV_410_Plugin {
 	 * Delete 410 entries by primary key.
 	 *
 	 * Logged 404 rows are ignored, matching the admin delete tables.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
 	 * @return array{requested:int,deleted:int} Number of IDs requested and rows actually deleted.
@@ -1327,6 +1392,9 @@ class MCLV_410_Plugin {
 	/**
 	 * Promote logged 404 entries to 410 entries by primary key.
 	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
 	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
 	 * @return array{requested:int,updated:int} Number of IDs requested and rows actually updated.
 	 */
@@ -1337,7 +1405,10 @@ class MCLV_410_Plugin {
 	/**
 	 * Delete every logged 404 entry.
 	 *
-	 * @return int Number of rows deleted.
+	 * @since 1.3.0
+	 * @internal
+	 *
+	 * @return int|false Number of rows deleted, or false on a database error.
 	 */
 	public function clear_logged_404s() {
 		global $wpdb;
@@ -1351,11 +1422,19 @@ class MCLV_410_Plugin {
 			)
 		);
 
-		return false === $deleted ? 0 : (int) $deleted;
+		if ( false === $deleted ) {
+			$this->log_db_error( 'clear_logged_404s' );
+			return false;
+		}
+
+		return (int) $deleted;
 	}
 
 	/**
 	 * Current maximum number of logged 404 entries to retain.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @return int
 	 */
@@ -1365,6 +1444,9 @@ class MCLV_410_Plugin {
 
 	/**
 	 * Update the maximum-404s-to-keep option, using the same cap as the admin form.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @param int $max Requested maximum. Values above 10,000 are capped.
 	 * @return int Stored maximum.
@@ -1379,6 +1461,9 @@ class MCLV_410_Plugin {
 	/**
 	 * Whether the active theme provides a custom 410.php template.
 	 *
+	 * @since 1.3.0
+	 * @internal
+	 *
 	 * @return bool
 	 */
 	public function has_410_template() {
@@ -1387,6 +1472,9 @@ class MCLV_410_Plugin {
 
 	/**
 	 * Page-caching notice data shown on the admin settings screen.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @return array{detected:string[],has_drop_in:bool}|null Null when WP_CACHE is not enabled.
 	 */
@@ -1399,6 +1487,9 @@ class MCLV_410_Plugin {
 	 *
 	 * Checks path prefix and, when permalinks are off, ensures the URL is not
 	 * a pretty permalink format.
+	 *
+	 * @since 1.3.0
+	 * @internal
 	 *
 	 * @param string $link Fully qualified URL to validate.
 	 * @return bool
@@ -1628,6 +1719,13 @@ class MCLV_410_Plugin {
 }
 
 // Bootstrap the plugin.
+/**
+ * Plugin instance shared with the WP-CLI commands.
+ *
+ * @since 1.3.0
+ * @internal
+ * @var MCLV_410_Plugin $mclv_410_plugin
+ */
 $GLOBALS['mclv_410_plugin'] = new MCLV_410_Plugin();
 
 // Load WP-CLI commands only in a WP-CLI request.
