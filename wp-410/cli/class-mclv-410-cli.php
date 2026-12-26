@@ -349,6 +349,125 @@ class MCLV_410_CLI {
 	}
 
 	/**
+	 * Show the maximum number of logged 404 entries to keep.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp mclv-410 get-max-404s
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 * @return void
+	 */
+	public function get_max_404s( $args, $assoc_args ) {
+		unset( $args, $assoc_args );
+
+		WP_CLI::line( (string) $this->plugin->get_max_404s() );
+	}
+
+	/**
+	 * Set the maximum number of logged 404 entries to keep.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <number>
+	 * : Maximum number of logged 404s to keep. Use 0 to disable logging. Values above 10000 are capped.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp mclv-410 set-max-404s 100
+	 *     wp mclv-410 set-max-404s 0
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 * @return void
+	 */
+	public function set_max_404s( $args, $assoc_args ) {
+		unset( $assoc_args );
+
+		if ( empty( $args[0] ) && ( ! isset( $args[0] ) || '0' !== (string) $args[0] ) ) {
+			WP_CLI::error( 'Please provide a maximum number of logged 404 entries.' );
+		}
+
+		if ( ! isset( $args[0] ) || ! preg_match( '/^\d+$/', (string) $args[0] ) ) {
+			WP_CLI::error( 'The maximum number of logged 404 entries must be a whole number.' );
+		}
+
+		$requested = (int) $args[0];
+		$stored    = $this->plugin->set_max_404s( $requested );
+
+		if ( $stored !== $requested ) {
+			WP_CLI::warning( 'The maximum number of logged 404 entries was capped at 10000.' );
+		}
+
+		WP_CLI::success(
+			sprintf(
+				'The maximum number of logged 404 entries was set to %d.',
+				$stored
+			)
+		);
+	}
+
+	/**
+	 * Show plugin status information from the admin settings screen.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 *   - csv
+	 *   - yaml
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp mclv-410 status
+	 *     wp mclv-410 status --format=json
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 * @return void
+	 */
+	public function status( $args, $assoc_args ) {
+		unset( $args );
+
+		$format = isset( $assoc_args['format'] ) ? (string) $assoc_args['format'] : 'table';
+		if ( ! in_array( $format, array( 'table', 'json', 'csv', 'yaml' ), true ) ) {
+			WP_CLI::error( 'Invalid --format value. Use table, json, csv, or yaml.' );
+		}
+
+		$cache  = $this->plugin->get_cache_status();
+		$status = array(
+			'urls'            => count( $this->plugin->get_entries( 'url' ) ),
+			'wildcards'       => count( $this->plugin->get_entries( 'wildcard' ) ),
+			'logged_404s'     => count( $this->plugin->get_entries( '404' ) ),
+			'max_404s'        => $this->plugin->get_max_404s(),
+			'custom_template' => $this->plugin->has_410_template() ? 'yes' : 'no',
+			'page_cache'      => null === $cache ? 'disabled' : 'enabled',
+		);
+
+		if ( 'json' === $format ) {
+			WP_CLI::line( wp_json_encode( $status ) );
+			return;
+		}
+
+		$rows = array();
+		foreach ( $status as $key => $value ) {
+			$rows[] = array(
+				'name'  => $key,
+				'value' => (string) $value,
+			);
+		}
+
+		\WP_CLI\Utils\format_items( $format, $rows, array( 'name', 'value' ) );
+	}
+
+	/**
 	 * Resolve delete targets to 410 entry IDs.
 	 *
 	 * @param array  $args       Positional URL arguments.
