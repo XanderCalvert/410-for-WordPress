@@ -50,33 +50,33 @@ WP-CLI can manage the same 410 URLs, wildcard patterns, logged 404s, and setting
 
 ```bash
 # List 410 entries (URLs and wildcards). Use --type=url, wildcard, 410, 404, or all.
-wp mclv-410 list
-wp mclv-410 list --type=wildcard --format=json
-wp mclv-410 list --type=404 --format=csv
+wp wp-410 list
+wp wp-410 list --type=wildcard --format=json
+wp wp-410 list --type=404 --format=csv
 
 # Add one or more fully qualified URLs. Use * as a wildcard.
-wp mclv-410 add "https://example.org/removed-page/"
-wp mclv-410 add "https://example.org/old-one/" "https://example.org/old-section/*"
+wp wp-410 add "https://example.org/removed-page/"
+wp wp-410 add "https://example.org/old-one/" "https://example.org/old-section/*"
 
 # Delete 410 entries by URL or ID. Add --yes to skip the confirmation prompt.
-wp mclv-410 delete "https://example.org/removed-page/" --yes
-wp mclv-410 delete --id=12,15 --yes
+wp wp-410 delete "https://example.org/removed-page/" --yes
+wp wp-410 delete --id=12,15 --yes
 
 # Promote logged 404s to the 410 list. --all asks for confirmation unless --yes is set.
-wp mclv-410 promote "https://example.org/missing-page/"
-wp mclv-410 promote --id=8
-wp mclv-410 promote --all --yes
+wp wp-410 promote "https://example.org/missing-page/"
+wp wp-410 promote --id=8
+wp wp-410 promote --all --yes
 
 # Clear every logged 404 entry.
-wp mclv-410 clear-404s --yes
+wp wp-410 clear-404s --yes
 
 # Read or update the maximum number of logged 404s to keep. Use 0 to disable logging.
-wp mclv-410 get-max-404s
-wp mclv-410 set-max-404s 100
+wp wp-410 get-max-404s
+wp wp-410 set-max-404s 100
 
 # Show the same overview details as the admin screen.
-wp mclv-410 status
-wp mclv-410 status --format=json
+wp wp-410 status
+wp wp-410 status --format=json
 ```
 
 List and status commands accept `--format=table|json|csv`. List also accepts `yaml`, `ids`, and `count`.

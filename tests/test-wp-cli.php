@@ -6,7 +6,7 @@
  */
 
 /**
- * Tests every mclv-410 WP-CLI command, including invalid input and output formats.
+ * Tests every wp-410 WP-CLI command, including invalid input and output formats.
  */
 class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 
@@ -46,7 +46,7 @@ class Test_MCLV_410_WP_CLI extends MCLV_410_Test_Case {
 		$this->assertNotFalse( $source );
 		$this->assertStringContainsString( "defined( 'WP_CLI' ) && WP_CLI", $source );
 		$this->assertStringContainsString( 'cli/class-mclv-410-cli.php', $source );
-		$this->assertArrayHasKey( 'mclv-410', WP_CLI::$commands );
+		$this->assertArrayHasKey( 'wp-410', WP_CLI::$commands );
 	}
 
 	/**
