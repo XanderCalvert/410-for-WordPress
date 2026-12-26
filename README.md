@@ -28,6 +28,7 @@ Or install directly from the [WordPress Plugin Directory](https://wordpress.org/
 - 🎨 Custom 410 template support via `410.php` in your theme
 - 🪝 Developer hook: `mclv_410_response` action
 - ✅ Compatible with W3 Total Cache and WP Super Cache
+- 🖥️ WP-CLI commands for managing 410 URLs, logged 404s, and plugin settings
 
 ## Customisation
 
@@ -42,6 +43,43 @@ add_action( 'mclv_410_response', function() {
     // Your custom logic when a 410 response is triggered
 });
 ```
+
+## WP-CLI Commands
+
+WP-CLI can manage the same 410 URLs, wildcard patterns, logged 404s, and settings as the admin screen. Commands are registered only when WP-CLI is running.
+
+```bash
+# List 410 entries (URLs and wildcards). Use --type=url, wildcard, 410, 404, or all.
+wp mclv-410 list
+wp mclv-410 list --type=wildcard --format=json
+wp mclv-410 list --type=404 --format=csv
+
+# Add one or more fully qualified URLs. Use * as a wildcard.
+wp mclv-410 add "https://example.org/removed-page/"
+wp mclv-410 add "https://example.org/old-one/" "https://example.org/old-section/*"
+
+# Delete 410 entries by URL or ID.
+wp mclv-410 delete "https://example.org/removed-page/"
+wp mclv-410 delete --id=12,15
+
+# Promote logged 404s to the 410 list.
+wp mclv-410 promote "https://example.org/missing-page/"
+wp mclv-410 promote --id=8
+wp mclv-410 promote --all
+
+# Clear every logged 404 entry.
+wp mclv-410 clear-404s --yes
+
+# Read or update the maximum number of logged 404s to keep. Use 0 to disable logging.
+wp mclv-410 get-max-404s
+wp mclv-410 set-max-404s 100
+
+# Show the same overview details as the admin screen.
+wp mclv-410 status
+wp mclv-410 status --format=json
+```
+
+List and status commands accept `--format=table|json|csv`. List also accepts `yaml`, `ids`, and `count`.
 
 ## Caching Plugin Compatibility
 
@@ -85,7 +123,6 @@ The following features are being considered for future releases. **Community int
 - 📊 **Analytics Dashboard** - Track 410 hits, referrers, and trends over time
 - 📥 **CSV Import/Export** - Bulk import URLs from CSV or export your current list
 - 🔍 **Search & Filter** - Search and filter URLs in the admin interface
-- 🖥️ **WP-CLI Commands** - Manage 410 URLs from the command line
 - 🔌 **REST API Endpoints** - Programmatic access to manage URLs via API
 - 💡 **Smart Suggestions** - Auto-suggest URLs from 404 logs that match patterns
 - 🔗 **Plugin Integrations** - Integration with popular SEO and redirect plugins
