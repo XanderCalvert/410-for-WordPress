@@ -114,8 +114,13 @@ class MCLV_410_CLI {
 			WP_CLI::error( 'Invalid --type value. Use url, wildcard, 410, 404, or all.' );
 		}
 
+		$entries = $this->plugin->get_entries( $type );
+		if ( false === $entries ) {
+			WP_CLI::error( 'Invalid --type value. Use url, wildcard, 410, 404, or all.' );
+		}
+
 		$items = array();
-		foreach ( $this->plugin->get_entries( $type ) as $row ) {
+		foreach ( $entries as $row ) {
 			$items[] = $this->format_entry( $row );
 		}
 
@@ -173,6 +178,11 @@ class MCLV_410_CLI {
 				continue;
 			}
 
+			if ( ! $this->plugin->is_within_storage_limit( $url ) ) {
+				$errors[] = sprintf( '%s is longer than the 512-character storage limit.', $url );
+				continue;
+			}
+
 			$result = $this->plugin->add_manual_url( $url );
 
 			if ( false === $result ) {
@@ -214,10 +224,13 @@ class MCLV_410_CLI {
 	 * [--id=<id>]
 	 * : One ID or a comma-separated list of IDs to delete.
 	 *
+	 * [--yes]
+	 * : Skip the confirmation prompt.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp mclv-410 delete "https://example.org/removed-page/"
-	 *     wp mclv-410 delete --id=12,15
+	 *     wp mclv-410 delete --id=12,15 --yes
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
@@ -225,6 +238,8 @@ class MCLV_410_CLI {
 	 */
 	public function delete( $args, $assoc_args ) {
 		$ids = $this->resolve_410_ids( $args, $assoc_args, 'delete' );
+
+		WP_CLI::confirm( 'Delete these 410 entries?', $assoc_args );
 
 		$result = $this->plugin->delete_410_ids( $ids );
 
@@ -255,11 +270,14 @@ class MCLV_410_CLI {
 	 * [--all]
 	 * : Promote every logged 404 entry.
 	 *
+	 * [--yes]
+	 * : Skip the confirmation prompt used by --all.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp mclv-410 promote "https://example.org/missing-page/"
 	 *     wp mclv-410 promote --id=8
-	 *     wp mclv-410 promote --all
+	 *     wp mclv-410 promote --all --yes
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
@@ -271,14 +289,19 @@ class MCLV_410_CLI {
 				WP_CLI::error( 'Use --all on its own, without URLs or --id.' );
 			}
 
-			$ids = array();
-			foreach ( $this->plugin->get_entries( '404' ) as $row ) {
-				$ids[] = (int) $row->gone_id;
+			$logged = $this->plugin->get_entries( '404' );
+			$ids    = array();
+			if ( is_array( $logged ) ) {
+				foreach ( $logged as $row ) {
+					$ids[] = (int) $row->gone_id;
+				}
 			}
 
 			if ( empty( $ids ) ) {
 				WP_CLI::error( 'There are no logged 404 entries to promote.' );
 			}
+
+			WP_CLI::confirm( 'Promote all logged 404 entries to the 410 list?', $assoc_args );
 		} else {
 			$ids = $this->resolve_404_ids( $args, $assoc_args );
 		}
@@ -328,7 +351,8 @@ class MCLV_410_CLI {
 	public function clear_404s( $args, $assoc_args ) {
 		unset( $args );
 
-		$count = count( $this->plugin->get_entries( '404' ) );
+		$logged = $this->plugin->get_entries( '404' );
+		$count  = is_array( $logged ) ? count( $logged ) : 0;
 
 		if ( 0 === $count ) {
 			WP_CLI::success( 'No logged 404 entries to clear.' );
@@ -338,6 +362,10 @@ class MCLV_410_CLI {
 		WP_CLI::confirm( 'Clear all logged 404 entries?', $assoc_args );
 
 		$deleted = $this->plugin->clear_logged_404s();
+
+		if ( false === $deleted ) {
+			WP_CLI::error( 'Logged 404 entries could not be cleared due to a database error.' );
+		}
 
 		WP_CLI::success(
 			sprintf(
@@ -441,11 +469,14 @@ class MCLV_410_CLI {
 			WP_CLI::error( 'Invalid --format value. Use table, json, csv, or yaml.' );
 		}
 
-		$cache  = $this->plugin->get_cache_status();
-		$status = array(
-			'urls'            => count( $this->plugin->get_entries( 'url' ) ),
-			'wildcards'       => count( $this->plugin->get_entries( 'wildcard' ) ),
-			'logged_404s'     => count( $this->plugin->get_entries( '404' ) ),
+		$cache     = $this->plugin->get_cache_status();
+		$urls      = $this->plugin->get_entries( 'url' );
+		$wildcards = $this->plugin->get_entries( 'wildcard' );
+		$logged    = $this->plugin->get_entries( '404' );
+		$status    = array(
+			'urls'            => is_array( $urls ) ? count( $urls ) : 0,
+			'wildcards'       => is_array( $wildcards ) ? count( $wildcards ) : 0,
+			'logged_404s'     => is_array( $logged ) ? count( $logged ) : 0,
 			'max_404s'        => $this->plugin->get_max_404s(),
 			'custom_template' => $this->plugin->has_410_template() ? 'yes' : 'no',
 			'page_cache'      => null === $cache ? 'disabled' : 'enabled',
@@ -574,10 +605,11 @@ class MCLV_410_CLI {
 
 		$ids = array();
 		foreach ( $raw as $value ) {
-			$id = absint( $value );
-			if ( $id > 0 ) {
-				$ids[] = $id;
+			$value = trim( (string) $value );
+			if ( '' === $value || ! ctype_digit( $value ) || '0' === $value ) {
+				WP_CLI::error( sprintf( 'Invalid --id value "%s". Use a positive integer.', $value ) );
 			}
+			$ids[] = (int) $value;
 		}
 
 		return $ids;
