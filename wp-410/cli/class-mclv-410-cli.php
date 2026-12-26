@@ -242,6 +242,113 @@ class MCLV_410_CLI {
 	}
 
 	/**
+	 * Promote logged 404 entries to the 410 list.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<url>...]
+	 * : Logged 404 URL to promote.
+	 *
+	 * [--id=<id>]
+	 * : One ID or a comma-separated list of logged 404 IDs to promote.
+	 *
+	 * [--all]
+	 * : Promote every logged 404 entry.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp mclv-410 promote "https://example.org/missing-page/"
+	 *     wp mclv-410 promote --id=8
+	 *     wp mclv-410 promote --all
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 * @return void
+	 */
+	public function promote( $args, $assoc_args ) {
+		if ( ! empty( $assoc_args['all'] ) ) {
+			if ( ! empty( $args ) || ! empty( $assoc_args['id'] ) ) {
+				WP_CLI::error( 'Use --all on its own, without URLs or --id.' );
+			}
+
+			$ids = array();
+			foreach ( $this->plugin->get_entries( '404' ) as $row ) {
+				$ids[] = (int) $row->gone_id;
+			}
+
+			if ( empty( $ids ) ) {
+				WP_CLI::error( 'There are no logged 404 entries to promote.' );
+			}
+		} else {
+			$ids = $this->resolve_404_ids( $args, $assoc_args );
+		}
+
+		$result = $this->plugin->promote_404_ids( $ids );
+
+		if ( 0 === $result['updated'] ) {
+			WP_CLI::error( 'None of the selected logged 404 entries could be promoted.' );
+		}
+
+		if ( $result['updated'] !== $result['requested'] ) {
+			WP_CLI::error(
+				sprintf(
+					'%1$d logged 404 entries were promoted, but %2$d could not be processed.',
+					$result['updated'],
+					$result['requested'] - $result['updated']
+				)
+			);
+		}
+
+		WP_CLI::success(
+			sprintf(
+				/* translators: %d: number of entries. */
+				_n( '%d logged 404 entry was added to the 410 list.', '%d logged 404 entries were added to the 410 list.', $result['updated'], 'wp-410' ),
+				$result['updated']
+			)
+		);
+	}
+
+	/**
+	 * Clear every logged 404 entry.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--yes]
+	 * : Skip the confirmation prompt.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp mclv-410 clear-404s
+	 *     wp mclv-410 clear-404s --yes
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 * @return void
+	 */
+	public function clear_404s( $args, $assoc_args ) {
+		unset( $args );
+
+		$count = count( $this->plugin->get_entries( '404' ) );
+
+		if ( 0 === $count ) {
+			WP_CLI::success( 'No logged 404 entries to clear.' );
+			return;
+		}
+
+		WP_CLI::confirm( 'Clear all logged 404 entries?', $assoc_args );
+
+		$deleted = $this->plugin->clear_logged_404s();
+
+		WP_CLI::success(
+			sprintf(
+				/* translators: %d: number of entries. */
+				_n( '%d logged 404 entry was cleared.', '%d logged 404 entries were cleared.', $deleted, 'wp-410' ),
+				$deleted
+			)
+		);
+	}
+
+	/**
 	 * Resolve delete targets to 410 entry IDs.
 	 *
 	 * @param array  $args       Positional URL arguments.
@@ -280,6 +387,50 @@ class MCLV_410_CLI {
 			}
 			if ( 1 === (int) $row->is_404 ) {
 				WP_CLI::error( sprintf( 'ID %d is a logged 404. Promote it or clear logged 404s instead.', $id ) );
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Resolve promote targets to logged 404 IDs.
+	 *
+	 * @param array $args       Positional URL arguments.
+	 * @param array $assoc_args Associative arguments.
+	 * @return int[]
+	 */
+	private function resolve_404_ids( $args, $assoc_args ) {
+		$ids = $this->parse_ids( $assoc_args );
+
+		foreach ( $args as $raw_url ) {
+			$url = sanitize_text_field( $raw_url );
+			$row = $this->plugin->get_entry_by_key( $url );
+
+			if ( ! $row ) {
+				WP_CLI::error( sprintf( 'No logged 404 matched %s.', $url ) );
+			}
+
+			if ( 1 !== (int) $row->is_404 ) {
+				WP_CLI::error( sprintf( '%s is already on the 410 list.', $url ) );
+			}
+
+			$ids[] = (int) $row->gone_id;
+		}
+
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+
+		if ( empty( $ids ) ) {
+			WP_CLI::error( 'Please provide at least one logged 404 URL, --id, or --all.' );
+		}
+
+		foreach ( $ids as $id ) {
+			$row = $this->plugin->get_entry_by_id( $id );
+			if ( ! $row ) {
+				WP_CLI::error( sprintf( 'No stored entry matched ID %d.', $id ) );
+			}
+			if ( 1 !== (int) $row->is_404 ) {
+				WP_CLI::error( sprintf( 'ID %d is not a logged 404.', $id ) );
 			}
 		}
 
