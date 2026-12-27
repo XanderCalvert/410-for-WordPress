@@ -183,7 +183,7 @@ class MCLV_410_CLI {
 				continue;
 			}
 
-			$result = $this->plugin->add_manual_url( $url );
+			$result = $this->plugin->add_link( $url );
 
 			if ( false === $result ) {
 				$errors[] = sprintf( '%s could not be saved due to a database error.', $url );
@@ -241,7 +241,7 @@ class MCLV_410_CLI {
 
 		WP_CLI::confirm( 'Delete these 410 entries?', $assoc_args );
 
-		$result = $this->plugin->delete_410_ids( $ids );
+		$result = $this->plugin->bulk_delete_ids( $ids );
 
 		if ( $result['deleted'] !== $result['requested'] ) {
 			WP_CLI::error( 'One or more 410 entries could not be deleted.' );
@@ -306,7 +306,7 @@ class MCLV_410_CLI {
 			$ids = $this->resolve_404_ids( $args, $assoc_args );
 		}
 
-		$result = $this->plugin->promote_404_ids( $ids );
+		$result = $this->plugin->bulk_promote_404_ids( $ids );
 
 		if ( 0 === $result['updated'] ) {
 			WP_CLI::error( 'None of the selected logged 404 entries could be promoted.' );
@@ -390,7 +390,7 @@ class MCLV_410_CLI {
 	public function get_max_404s( $args, $assoc_args ) {
 		unset( $args, $assoc_args );
 
-		WP_CLI::line( (string) $this->plugin->get_max_404s() );
+		WP_CLI::line( (string) (int) $this->plugin->max_404_list_length() );
 	}
 
 	/**
@@ -469,7 +469,7 @@ class MCLV_410_CLI {
 			WP_CLI::error( 'Invalid --format value. Use table, json, csv, or yaml.' );
 		}
 
-		$cache     = $this->plugin->get_cache_status();
+		$cache     = $this->plugin->get_cache_notice();
 		$urls      = $this->plugin->get_entries( 'url' );
 		$wildcards = $this->plugin->get_entries( 'wildcard' );
 		$logged    = $this->plugin->get_entries( '404' );
@@ -477,8 +477,8 @@ class MCLV_410_CLI {
 			'urls'            => is_array( $urls ) ? count( $urls ) : 0,
 			'wildcards'       => is_array( $wildcards ) ? count( $wildcards ) : 0,
 			'logged_404s'     => is_array( $logged ) ? count( $logged ) : 0,
-			'max_404s'        => $this->plugin->get_max_404s(),
-			'custom_template' => $this->plugin->has_410_template() ? 'yes' : 'no',
+			'max_404s'        => (int) $this->plugin->max_404_list_length(),
+			'custom_template' => (bool) locate_template( '410.php' ) ? 'yes' : 'no',
 			'page_cache'      => null === $cache ? 'disabled' : 'enabled',
 		);
 
