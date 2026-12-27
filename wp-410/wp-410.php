@@ -256,9 +256,14 @@ class MCLV_410_Plugin {
 	/**
 	 * Maximum number of 404 entries to retain.
 	 *
+	 * Public for WP-CLI and other internal callers.
+	 *
+	 * @since 1.3.0 Public visibility for WP-CLI / internal use.
+	 * @internal
+	 *
 	 * @return int
 	 */
-	private function max_404_list_length() {
+	public function max_404_list_length() {
 		return get_option( 'mclv_410_max_404s', 50 );
 	}
 
@@ -378,13 +383,18 @@ class MCLV_410_Plugin {
 	 *
 	 * Skips when 404 logging is disabled or the key already exists.
 	 *
+	 * Public for WP-CLI and other internal callers.
+	 *
+	 * @since 1.3.0 Public visibility for WP-CLI / internal use.
+	 * @internal
+	 *
 	 * @param string $key    Fully qualified URL. Manual 410 entries may include `*` wildcards;
 	 *                       logged 404s always treat `*` as a literal character.
 	 * @param bool   $is_404 Whether this entry represents a logged 404 hit.
 	 * @return int|false Number of rows inserted (1), 0 if the key already exists or
 	 *                    logging is disabled, or false on a database error.
 	 */
-	private function add_link( $key, $is_404 = false ) {
+	public function add_link( $key, $is_404 = false ) {
 		// just supply the link.
 		global $wpdb;
 
@@ -546,10 +556,15 @@ class MCLV_410_Plugin {
 	 * wildcard. Only rows that are currently logged 404s (is_404 = 1) are
 	 * affected, so IDs belonging to existing 410 entries are silently ignored.
 	 *
+	 * Public for WP-CLI and other internal callers.
+	 *
+	 * @since 1.3.0 Public visibility for WP-CLI / internal use.
+	 * @internal
+	 *
 	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
 	 * @return array{requested:int,updated:int} Number of IDs requested and rows actually updated.
 	 */
-	private function bulk_promote_404_ids( array $ids ) {
+	public function bulk_promote_404_ids( array $ids ) {
 		global $wpdb;
 
 		$result = array(
@@ -614,12 +629,17 @@ class MCLV_410_Plugin {
 	 * is_404 = 0 (i.e. entries shown in the Obsolete URLs / Wildcard Patterns
 	 * tables, not the logged-404 table) are ever affected.
 	 *
+	 * Public for WP-CLI and other internal callers.
+	 *
+	 * @since 1.3.0 Public visibility for WP-CLI / internal use.
+	 * @internal
+	 *
 	 * @param int[]     $ids      Sanitised, non-zero, de-duplicated primary keys.
 	 * @param bool|null $wildcard True to restrict to wildcard patterns, false to restrict
 	 *                            to plain URLs, null for no additional restriction.
 	 * @return array{requested:int,deleted:int} Number of IDs requested and rows actually deleted.
 	 */
-	private function bulk_delete_ids( array $ids, $wildcard = null ) {
+	public function bulk_delete_ids( array $ids, $wildcard = null ) {
 		global $wpdb;
 
 		$result = array(
@@ -1185,9 +1205,14 @@ class MCLV_410_Plugin {
 	 * cannot distinguish between W3 Total Cache, WP Super Cache, another plugin,
 	 * or host-level caching.
 	 *
-	 * @return array{detected:string[],has_drop_in:bool}|null Null when WP_CACHE is not enabled.
+	 * Public for WP-CLI and other internal callers.
+	 *
+	 * @since 1.3.0 Public visibility for WP-CLI / internal use.
+	 * @internal
+	 *
+	 * @return array{detected:string[]}|null Null when WP_CACHE is not enabled.
 	 */
-	private function get_cache_notice() {
+	public function get_cache_notice() {
 		if ( ! defined( 'WP_CACHE' ) || ! WP_CACHE ) {
 			return null;
 		}
@@ -1206,8 +1231,7 @@ class MCLV_410_Plugin {
 		}
 
 		return array(
-			'detected'    => $detected,
-			'has_drop_in' => file_exists( WP_CONTENT_DIR . '/advanced-cache.php' ),
+			'detected' => $detected,
 		);
 	}
 
@@ -1359,50 +1383,6 @@ class MCLV_410_Plugin {
 	}
 
 	/**
-	 * Add a manual 410 URL or wildcard pattern.
-	 *
-	 * Callers must sanitise and validate `$key` first. A matching logged 404 is
-	 * promoted to a 410 entry instead of being treated as a duplicate.
-	 *
-	 * @since 1.3.0
-	 * @internal
-	 *
-	 * @param string $key Fully qualified URL. May include `*` wildcards.
-	 * @return int|false Number of rows inserted or promoted (1), 0 if a 410 entry already exists, or false on a database or storage-limit error.
-	 */
-	public function add_manual_url( $key ) {
-		return $this->add_link( $key, false );
-	}
-
-	/**
-	 * Delete 410 entries by primary key.
-	 *
-	 * Logged 404 rows are ignored, matching the admin delete tables.
-	 *
-	 * @since 1.3.0
-	 * @internal
-	 *
-	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
-	 * @return array{requested:int,deleted:int} Number of IDs requested and rows actually deleted.
-	 */
-	public function delete_410_ids( array $ids ) {
-		return $this->bulk_delete_ids( $ids, null );
-	}
-
-	/**
-	 * Promote logged 404 entries to 410 entries by primary key.
-	 *
-	 * @since 1.3.0
-	 * @internal
-	 *
-	 * @param int[] $ids Sanitised, non-zero, de-duplicated primary keys.
-	 * @return array{requested:int,updated:int} Number of IDs requested and rows actually updated.
-	 */
-	public function promote_404_ids( array $ids ) {
-		return $this->bulk_promote_404_ids( $ids );
-	}
-
-	/**
 	 * Delete every logged 404 entry.
 	 *
 	 * @since 1.3.0
@@ -1431,18 +1411,6 @@ class MCLV_410_Plugin {
 	}
 
 	/**
-	 * Current maximum number of logged 404 entries to retain.
-	 *
-	 * @since 1.3.0
-	 * @internal
-	 *
-	 * @return int
-	 */
-	public function get_max_404s() {
-		return (int) $this->max_404_list_length();
-	}
-
-	/**
 	 * Update the maximum-404s-to-keep option, using the same cap as the admin form.
 	 *
 	 * @since 1.3.0
@@ -1456,30 +1424,6 @@ class MCLV_410_Plugin {
 		update_option( 'mclv_410_max_404s', $max );
 
 		return $max;
-	}
-
-	/**
-	 * Whether the active theme provides a custom 410.php template.
-	 *
-	 * @since 1.3.0
-	 * @internal
-	 *
-	 * @return bool
-	 */
-	public function has_410_template() {
-		return (bool) locate_template( '410.php' );
-	}
-
-	/**
-	 * Page-caching notice data shown on the admin settings screen.
-	 *
-	 * @since 1.3.0
-	 * @internal
-	 *
-	 * @return array{detected:string[],has_drop_in:bool}|null Null when WP_CACHE is not enabled.
-	 */
-	public function get_cache_status() {
-		return $this->get_cache_notice();
 	}
 
 	/**

@@ -5,23 +5,6 @@
  */
 
 document.addEventListener( 'DOMContentLoaded', () => {
-	// Hide message on captcha settings change.
-	const captchaSettings = document.getElementById( 'wp-gone-captcha-settings' );
-	if ( captchaSettings ) {
-		captchaSettings.querySelectorAll( 'input' ).forEach( ( input ) => {
-			input.addEventListener( 'change', () => {
-				const message = document.getElementById( 'message' );
-				if ( message ) {
-					message.style.transition = 'opacity 0.5s ease';
-					message.style.opacity = '0';
-					setTimeout( () => {
-						message.style.display = 'none';
-					}, 500 );
-				}
-			} );
-		} );
-	}
-
 	// Select all checkboxes functionality.
 	const selectAllButtons = document.querySelectorAll( '#select-all-wildcards, #select-all-410, #select-all-404' );
 	selectAllButtons.forEach( ( selectAll ) => {
