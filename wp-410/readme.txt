@@ -3,7 +3,7 @@ Contributors: solarissmoke, XanderCalvert
 Tags: error, gone, robots
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 1.2.2
+Stable tag: 1.3.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -54,8 +54,6 @@ I have not tested it with other caching plugins, and there is a high chance that
 * List and status commands support table, JSON, and CSV output.
 * `delete`, `promote --all`, and `clear-404s` ask for confirmation unless `--yes` is passed.
 * **Bugfix:** Manually adding a URL that was only logged as a 404 now adds it to the 410 list, in both the admin form and WP-CLI.
-
-= 1.2.2 =
 * Compatibility: Tested and confirmed working on WordPress 7.2.
 * Hardened 410 matching so logged 404 URLs containing `*` are treated literally when promoted, instead of becoming wildcard rules.
 * Cached active 410 links in the object cache and transients (invalidated automatically on writes) and added `nocache_headers()` to 410 responses.
